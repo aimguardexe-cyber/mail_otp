@@ -166,12 +166,12 @@ function BrandFooter() {
     <footer className="border-t bg-background">
       <div className="mx-auto flex h-12 w-full max-w-5xl items-center justify-center px-4 sm:px-6">
         <a
-          href="https://discord.com/invite/9hyVhnqgyQ"
+          href="https://t.me/DLRPUSHPA"
           target="_blank"
           rel="noopener noreferrer"
           className="text-xs text-muted-foreground transition-colors hover:text-foreground"
         >
-          Built by <span className="font-medium text-foreground">@lokeshpkz</span>
+          Built by <span className="font-medium text-foreground">@dlrpushpa</span>
         </a>
       </div>
     </footer>

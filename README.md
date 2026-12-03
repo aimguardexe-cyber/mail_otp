@@ -70,4 +70,4 @@ A minimal, responsive 2D flat web dashboard built with **React**, **TypeScript**
 
 ---
 
-Built by [@lokeshpkz](https://discord.com/invite/9hyVhnqgyQ)
+Built by [@dlrpushpa](https://t.me/DLRPUSHPA)
