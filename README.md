@@ -60,6 +60,8 @@ A minimal, responsive 2D flat web dashboard built with **React**, **TypeScript**
 
 ## Expected Backend API Endpoints
 
+- `POST /api/auth/login` — Authenticate with admin password (`{ password }`) -> returns `{ token, expires_in }`
+- `GET /api/auth/verify` — Validate `Authorization: Bearer <token>` header
 - `GET /api/jobs` — List all email jobs (`{ jobs: [{ email, isrunning, uptime }], db, collection }`)
 - `POST /api/jobs` — Create a job (`{ email, isrunning, uptime }`)
 - `PATCH /api/jobs/:email` — Update `isrunning` or `uptime`

@@ -4,6 +4,10 @@ import {
   ActivityIcon,
   AlertCircleIcon,
   ClockIcon,
+  EyeIcon,
+  EyeOffIcon,
+  LockIcon,
+  LogOutIcon,
   MailIcon,
   MoonIcon,
   PlayIcon,
@@ -71,6 +75,7 @@ import { Input } from "@/components/ui/input"
 import {
   InputGroup,
   InputGroupAddon,
+  InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
 import {
@@ -102,15 +107,20 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import {
+  AuthError,
+  clearStoredToken,
   createJob,
   deleteJob,
   fetchJobs,
+  login,
   setAllJobsStatus,
   updateJob,
+  verifySession,
   type Job,
 } from "@/lib/api"
 
 type StatusFilter = "all" | "running" | "stopped"
+type AuthState = "checking" | "unauthenticated" | "authenticated"
 
 const PAGE_SIZE = 10
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
@@ -146,8 +156,31 @@ function formatUptime(totalSeconds: number): string {
   return `${seconds}s`
 }
 
+function BrandFooter() {
+  return (
+    <footer className="border-t bg-background">
+      <div className="mx-auto flex h-12 w-full max-w-5xl items-center justify-center px-4 sm:px-6">
+        <a
+          href="https://discord.com/invite/9hyVhnqgyQ"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+        >
+          Built by <span className="font-medium text-foreground">@lokeshpkz</span>
+        </a>
+      </div>
+    </footer>
+  )
+}
+
 export function App() {
   const { theme, setTheme } = useTheme()
+
+  const [authState, setAuthState] = React.useState<AuthState>("checking")
+  const [loginPassword, setLoginPassword] = React.useState("")
+  const [showPassword, setShowPassword] = React.useState(false)
+  const [loginError, setLoginError] = React.useState<string | null>(null)
+  const [loggingIn, setLoggingIn] = React.useState(false)
 
   const [jobs, setJobs] = React.useState<Job[]>([])
   const [dbNamespace, setDbNamespace] = React.useState("mail_lts.jobs")
@@ -166,6 +199,40 @@ export function App() {
   const [addError, setAddError] = React.useState<string | null>(null)
   const [submittingAdd, setSubmittingAdd] = React.useState(false)
 
+  const handleAuthFailure = React.useCallback((message?: string) => {
+    clearStoredToken()
+    setJobs([])
+    setAuthState("unauthenticated")
+    setLoading(true)
+    setError(null)
+    if (message) {
+      toast.add({
+        title: "Session expired",
+        description: message,
+        type: "warning",
+      })
+    }
+  }, [])
+
+  React.useEffect(() => {
+    let active = true
+    const check = async () => {
+      try {
+        const ok = await verifySession()
+        if (!active) return
+        setAuthState(ok ? "authenticated" : "unauthenticated")
+      } catch (err) {
+        if (!active) return
+        setAuthState("unauthenticated")
+        setLoginError(err instanceof Error ? err.message : "Could not reach backend.")
+      }
+    }
+    void check()
+    return () => {
+      active = false
+    }
+  }, [])
+
   const loadJobs = React.useCallback(async () => {
     try {
       const data = await fetchJobs()
@@ -173,13 +240,17 @@ export function App() {
       setDbNamespace(`${data.db}.${data.collection}`)
       setError(null)
     } catch (err) {
+      if (err instanceof AuthError) {
+        handleAuthFailure("Please sign in again.")
+        return
+      }
       const message = err instanceof Error ? err.message : "Failed to load jobs."
       setError(message)
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [])
+  }, [handleAuthFailure])
 
   const handleRefresh = () => {
     setRefreshing(true)
@@ -187,6 +258,10 @@ export function App() {
   }
 
   React.useEffect(() => {
+    if (authState !== "authenticated") {
+      return
+    }
+
     let active = true
     const runInitial = async () => {
       try {
@@ -197,6 +272,10 @@ export function App() {
         setError(null)
       } catch (err) {
         if (!active) return
+        if (err instanceof AuthError) {
+          handleAuthFailure("Please sign in again.")
+          return
+        }
         const message = err instanceof Error ? err.message : "Failed to load jobs."
         setError(message)
       } finally {
@@ -213,7 +292,46 @@ export function App() {
       active = false
       window.clearInterval(timer)
     }
-  }, [loadJobs])
+  }, [authState, loadJobs, handleAuthFailure])
+
+  const handleLoginSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!loginPassword) {
+      setLoginError("Please enter the password.")
+      return
+    }
+
+    setLoginError(null)
+    setLoggingIn(true)
+    try {
+      await login(loginPassword)
+      setLoginPassword("")
+      setShowPassword(false)
+      setLoading(true)
+      setAuthState("authenticated")
+      toast.add({
+        title: "Signed in",
+        description: "Access granted to mail_otp control panel.",
+        type: "success",
+      })
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : "Login failed.")
+    } finally {
+      setLoggingIn(false)
+    }
+  }
+
+  const handleLogout = () => {
+    clearStoredToken()
+    setJobs([])
+    setLoading(true)
+    setError(null)
+    setAuthState("unauthenticated")
+    toast.add({
+      title: "Signed out",
+      type: "info",
+    })
+  }
 
   const setEmailBusy = (email: string, busy: boolean) => {
     setPendingEmails((prev) => ({ ...prev, [email]: busy }))
@@ -238,6 +356,10 @@ export function App() {
         type: "success",
       })
     } catch (err) {
+      if (err instanceof AuthError) {
+        handleAuthFailure("Please sign in again.")
+        return
+      }
       setJobs((prev) =>
         prev.map((item) =>
           item.email === job.email ? { ...item, isrunning: job.isrunning } : item
@@ -266,6 +388,10 @@ export function App() {
         type: "info",
       })
     } catch (err) {
+      if (err instanceof AuthError) {
+        handleAuthFailure("Please sign in again.")
+        return
+      }
       toast.add({
         title: "Reset failed",
         description: err instanceof Error ? err.message : "Could not reset uptime.",
@@ -287,6 +413,10 @@ export function App() {
         type: "info",
       })
     } catch (err) {
+      if (err instanceof AuthError) {
+        handleAuthFailure("Please sign in again.")
+        return
+      }
       toast.add({
         title: "Delete failed",
         description: err instanceof Error ? err.message : "Could not remove email.",
@@ -308,6 +438,10 @@ export function App() {
         type: "success",
       })
     } catch (err) {
+      if (err instanceof AuthError) {
+        handleAuthFailure("Please sign in again.")
+        return
+      }
       toast.add({
         title: "Bulk update failed",
         description: err instanceof Error ? err.message : "Could not update jobs.",
@@ -342,6 +476,11 @@ export function App() {
         type: "success",
       })
     } catch (err) {
+      if (err instanceof AuthError) {
+        setAddOpen(false)
+        handleAuthFailure("Please sign in again.")
+        return
+      }
       setAddError(err instanceof Error ? err.message : "Could not add email.")
     } finally {
       setSubmittingAdd(false)
@@ -374,6 +513,115 @@ export function App() {
   const totalUptime = jobs.reduce((sum, job) => sum + job.uptime, 0)
   const isDark = theme === "dark"
   const hasFilters = Boolean(search.trim()) || statusFilter !== "all"
+
+  if (authState === "checking") {
+    return (
+      <div className="flex min-h-svh flex-col bg-background text-foreground">
+        <div className="flex flex-1 items-center justify-center p-4">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Spinner />
+            <span>Checking session...</span>
+          </div>
+        </div>
+        <BrandFooter />
+      </div>
+    )
+  }
+
+  if (authState === "unauthenticated") {
+    return (
+      <div className="flex min-h-svh flex-col bg-background text-foreground">
+        <header className="w-full border-b bg-background">
+          <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted/50 text-foreground">
+                <TerminalIcon className="size-4" />
+              </div>
+              <span className="font-heading text-sm font-semibold tracking-tight sm:text-base">
+                mail_otp
+              </span>
+            </div>
+
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label="Toggle theme"
+              onClick={() => setTheme(isDark ? "light" : "dark")}
+            >
+              {isDark ? <SunIcon /> : <MoonIcon />}
+            </Button>
+          </div>
+        </header>
+
+        <main className="flex flex-1 items-center justify-center px-4 py-10 sm:px-6">
+          <Card className="w-full max-w-md gap-6 py-6">
+            <CardHeader className="gap-2 px-6">
+              <div className="mb-1 flex size-10 items-center justify-center rounded-lg border bg-muted/50 text-foreground">
+                <LockIcon className="size-4" />
+              </div>
+              <CardTitle className="text-xl">Admin Access</CardTitle>
+              <CardDescription>
+                Enter your password to unlock the mail_otp control panel.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="px-6">
+              <form id="login-form" onSubmit={handleLoginSubmit}>
+                <FieldGroup>
+                  <Field data-invalid={loginError ? true : undefined}>
+                    <FieldLabel htmlFor="admin-password">Password</FieldLabel>
+                    <InputGroup className="h-10">
+                      <InputGroupInput
+                        id="admin-password"
+                        type={showPassword ? "text" : "password"}
+                        placeholder="Enter password..."
+                        value={loginPassword}
+                        onChange={(e) => {
+                          setLoginPassword(e.target.value)
+                          if (loginError) setLoginError(null)
+                        }}
+                        aria-invalid={loginError ? true : undefined}
+                        autoFocus
+                      />
+                      <InputGroupAddon align="inline-end">
+                        <InputGroupButton
+                          size="icon-xs"
+                          aria-label={showPassword ? "Hide password" : "Show password"}
+                          onClick={() => setShowPassword((prev) => !prev)}
+                        >
+                          {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                        </InputGroupButton>
+                      </InputGroupAddon>
+                    </InputGroup>
+                    {loginError && <FieldError>{loginError}</FieldError>}
+                  </Field>
+                </FieldGroup>
+              </form>
+            </CardContent>
+
+            <CardFooter className="px-6 py-4">
+              <Button
+                type="submit"
+                form="login-form"
+                size="lg"
+                className="h-10 w-full"
+                disabled={loggingIn}
+              >
+                {loggingIn ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <LockIcon data-icon="inline-start" />
+                )}
+                Sign In
+              </Button>
+            </CardFooter>
+          </Card>
+        </main>
+
+        <BrandFooter />
+      </div>
+    )
+  }
 
   return (
     <div className="flex min-h-svh flex-col bg-background text-foreground">
@@ -434,6 +682,22 @@ export function App() {
               <TooltipContent>
                 {isDark ? "Switch to light" : "Switch to dark"}
               </TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Sign out"
+                    onClick={handleLogout}
+                  />
+                }
+              >
+                <LogOutIcon />
+              </TooltipTrigger>
+              <TooltipContent>Sign out</TooltipContent>
             </Tooltip>
 
             <Dialog
@@ -954,18 +1218,7 @@ export function App() {
         </Card>
       </main>
 
-      <footer className="border-t bg-background">
-        <div className="mx-auto flex h-12 w-full max-w-5xl items-center justify-center px-4 sm:px-6">
-          <a
-            href="https://discord.com/invite/9hyVhnqgyQ"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Built by <span className="font-medium text-foreground">@lokeshpkz</span>
-          </a>
-        </div>
-      </footer>
+      <BrandFooter />
     </div>
   )
 }
