@@ -8,6 +8,7 @@ export interface JobsResponse {
   jobs: Job[]
   db: string
   collection: string
+  default_duration?: number
 }
 
 export class AuthError extends Error {
@@ -126,7 +127,7 @@ export async function createJob(email: string, isrunning: boolean): Promise<Job>
   const res = await fetch(apiUrl("/api/jobs"), {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ email, isrunning, uptime: 0 }),
+    body: JSON.stringify({ email, isrunning }),
   })
   const data = await parseJson<{ job: Job }>(res)
   return data.job
@@ -134,7 +135,7 @@ export async function createJob(email: string, isrunning: boolean): Promise<Job>
 
 export async function updateJob(
   email: string,
-  payload: Partial<Pick<Job, "isrunning" | "uptime">>
+  payload: Partial<Pick<Job, "isrunning" | "uptime">> & { reset_uptime?: boolean }
 ): Promise<Job> {
   const res = await fetch(apiUrl(`/api/jobs/${encodeURIComponent(email)}`), {
     method: "PATCH",

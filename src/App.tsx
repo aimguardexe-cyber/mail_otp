@@ -123,6 +123,7 @@ type StatusFilter = "all" | "running" | "stopped"
 type AuthState = "checking" | "unauthenticated" | "authenticated"
 
 const PAGE_SIZE = 10
+const DEFAULT_DURATION_SECONDS = 16 * 24 * 60 * 60
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
 function getPageItems(currentPage: number, totalPages: number): Array<number | "ellipsis"> {
@@ -143,10 +144,14 @@ function getPageItems(currentPage: number, totalPages: number): Array<number | "
 
 function formatUptime(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds))
-  const hours = Math.floor(safe / 3600)
+  const days = Math.floor(safe / 86400)
+  const hours = Math.floor((safe % 86400) / 3600)
   const minutes = Math.floor((safe % 3600) / 60)
   const seconds = safe % 60
 
+  if (days > 0) {
+    return `${days}d ${hours}h ${minutes}m`
+  }
   if (hours > 0) {
     return `${hours}h ${minutes}m ${seconds}s`
   }
@@ -184,6 +189,7 @@ export function App() {
 
   const [jobs, setJobs] = React.useState<Job[]>([])
   const [dbNamespace, setDbNamespace] = React.useState("mail_lts.jobs")
+  const [defaultDuration, setDefaultDuration] = React.useState(DEFAULT_DURATION_SECONDS)
   const [loading, setLoading] = React.useState(true)
   const [refreshing, setRefreshing] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
@@ -238,6 +244,9 @@ export function App() {
       const data = await fetchJobs()
       setJobs(data.jobs)
       setDbNamespace(`${data.db}.${data.collection}`)
+      if (typeof data.default_duration === "number" && data.default_duration > 0) {
+        setDefaultDuration(data.default_duration)
+      }
       setError(null)
     } catch (err) {
       if (err instanceof AuthError) {
@@ -269,6 +278,9 @@ export function App() {
         if (!active) return
         setJobs(data.jobs)
         setDbNamespace(`${data.db}.${data.collection}`)
+        if (typeof data.default_duration === "number" && data.default_duration > 0) {
+          setDefaultDuration(data.default_duration)
+        }
         setError(null)
       } catch (err) {
         if (!active) return
@@ -338,20 +350,36 @@ export function App() {
   }
 
   const handleToggle = async (job: Job, nextState: boolean) => {
+    const shouldResetExpired = nextState && job.uptime <= 0
     setEmailBusy(job.email, true)
     setJobs((prev) =>
       prev.map((item) =>
-        item.email === job.email ? { ...item, isrunning: nextState } : item
+        item.email === job.email
+          ? {
+              ...item,
+              isrunning: nextState,
+              uptime: shouldResetExpired ? defaultDuration : item.uptime,
+            }
+          : item
       )
     )
 
     try {
-      const updated = await updateJob(job.email, { isrunning: nextState })
+      const updated = await updateJob(
+        job.email,
+        shouldResetExpired
+          ? { isrunning: nextState, reset_uptime: true }
+          : { isrunning: nextState }
+      )
       setJobs((prev) =>
         prev.map((item) => (item.email === job.email ? updated : item))
       )
       toast.add({
-        title: nextState ? "Worker enabled" : "Worker stopped",
+        title: shouldResetExpired
+          ? "Restarted for 16 days"
+          : nextState
+            ? "Worker enabled"
+            : "Worker stopped",
         description: job.email,
         type: "success",
       })
@@ -362,7 +390,9 @@ export function App() {
       }
       setJobs((prev) =>
         prev.map((item) =>
-          item.email === job.email ? { ...item, isrunning: job.isrunning } : item
+          item.email === job.email
+            ? { ...item, isrunning: job.isrunning, uptime: job.uptime }
+            : item
         )
       )
       toast.add({
@@ -378,12 +408,12 @@ export function App() {
   const handleResetUptime = async (job: Job) => {
     setEmailBusy(job.email, true)
     try {
-      const updated = await updateJob(job.email, { uptime: 0 })
+      const updated = await updateJob(job.email, { reset_uptime: true })
       setJobs((prev) =>
         prev.map((item) => (item.email === job.email ? updated : item))
       )
       toast.add({
-        title: "Uptime reset",
+        title: "Uptime reset to 16 days",
         description: job.email,
         type: "info",
       })
@@ -430,11 +460,15 @@ export function App() {
   const handleBulkStatus = async (isrunning: boolean) => {
     setBulkPending(true)
     try {
-      await setAllJobsStatus(isrunning)
-      setJobs((prev) => prev.map((item) => ({ ...item, isrunning })))
+      const modified = await setAllJobsStatus(isrunning)
+      setJobs((prev) =>
+        prev.map((item) =>
+          isrunning && item.uptime <= 0 ? item : { ...item, isrunning }
+        )
+      )
       toast.add({
-        title: isrunning ? "All jobs started" : "All jobs stopped",
-        description: `${jobs.length} email(s) updated`,
+        title: isrunning ? "Active jobs started" : "All jobs stopped",
+        description: `${modified} email(s) updated`,
         type: "success",
       })
     } catch (err) {
@@ -722,7 +756,7 @@ export function App() {
                 <DialogHeader>
                   <DialogTitle>Add Email Job</DialogTitle>
                   <DialogDescription>
-                    Insert a new email into MongoDB with its initial running state.
+                    Starts with a 16-day countdown in {dbNamespace}.
                   </DialogDescription>
                 </DialogHeader>
 
@@ -829,7 +863,7 @@ export function App() {
 
           <Card size="sm">
             <CardHeader>
-              <CardDescription>Combined Uptime</CardDescription>
+              <CardDescription>Remaining Uptime</CardDescription>
               <CardTitle className="text-2xl tabular-nums">
                 {formatUptime(totalUptime)}
               </CardTitle>
@@ -994,8 +1028,20 @@ export function App() {
                               {job.email}
                             </TableCell>
                             <TableCell>
-                              <Badge variant={job.isrunning ? "default" : "secondary"}>
-                                {job.isrunning ? "Running" : "Stopped"}
+                              <Badge
+                                variant={
+                                  job.isrunning
+                                    ? "default"
+                                    : job.uptime <= 0
+                                      ? "outline"
+                                      : "secondary"
+                                }
+                              >
+                                {job.isrunning
+                                  ? "Running"
+                                  : job.uptime <= 0
+                                    ? "Expired"
+                                    : "Stopped"}
                               </Badge>
                             </TableCell>
                             <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
@@ -1019,15 +1065,15 @@ export function App() {
                                       <Button
                                         variant="ghost"
                                         size="icon-sm"
-                                        aria-label={`Reset uptime for ${job.email}`}
-                                        disabled={busy || job.uptime === 0}
+                                        aria-label={`Reset uptime to 16d for ${job.email}`}
+                                        disabled={busy || job.uptime >= defaultDuration}
                                         onClick={() => void handleResetUptime(job)}
                                       />
                                     }
                                   >
                                     <RotateCcwIcon />
                                   </TooltipTrigger>
-                                  <TooltipContent>Reset uptime</TooltipContent>
+                                  <TooltipContent>Reset to 16d</TooltipContent>
                                 </Tooltip>
 
                                 <AlertDialog>
@@ -1082,14 +1128,26 @@ export function App() {
                           <span className="min-w-0 flex-1 truncate font-mono text-sm font-medium">
                             {job.email}
                           </span>
-                          <Badge variant={job.isrunning ? "default" : "secondary"}>
-                            {job.isrunning ? "Running" : "Stopped"}
+                          <Badge
+                            variant={
+                              job.isrunning
+                                ? "default"
+                                : job.uptime <= 0
+                                  ? "outline"
+                                  : "secondary"
+                            }
+                          >
+                            {job.isrunning
+                              ? "Running"
+                              : job.uptime <= 0
+                                ? "Expired"
+                                : "Stopped"}
                           </Badge>
                         </div>
 
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                            Uptime: {formatUptime(job.uptime)}
+                            Left: {formatUptime(job.uptime)}
                           </span>
 
                           <div className="flex items-center gap-2">
@@ -1105,8 +1163,8 @@ export function App() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
-                              aria-label={`Reset uptime for ${job.email}`}
-                              disabled={busy || job.uptime === 0}
+                              aria-label={`Reset uptime to 16d for ${job.email}`}
+                              disabled={busy || job.uptime >= defaultDuration}
                               onClick={() => void handleResetUptime(job)}
                             >
                               <RotateCcwIcon />
