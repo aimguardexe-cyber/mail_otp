@@ -1,21 +1,71 @@
-# React + TypeScript + Vite + shadcn/ui
+# mail_otp — Web Control Panel
 
-This is a template for a new Vite project with React, TypeScript, and shadcn/ui.
+A minimal, responsive 2D flat web dashboard built with **React**, **TypeScript**, **Vite**, **Tailwind CSS**, and **shadcn/ui** to manage `mail_otp` email worker jobs via the backend REST API.
 
-## Adding components
+## Features
 
-To add components to your app, run the following command:
+- **Real-Time Job Monitoring**: Auto-refreshes every 3 seconds with live KPI cards (`Total Emails`, `Running Workers`, `Combined Uptime`).
+- **Per-Email Controls**: Add new email jobs, toggle `isrunning` (`true`/`false`), reset uptime, or remove jobs with confirmation.
+- **Bulk Actions**: Start or stop all workers in one click.
+- **Search, Filter & Pagination**: Filter by email or status (`All`, `Running`, `Stopped`) with 10 jobs per page.
+- **Responsive 2D Flat UI**: Clean desktop table and dedicated mobile card layout with light/dark theme support.
 
-```bash
-npx shadcn@latest add button
-```
+## Tech Stack
 
-This will place the ui components in the `src/components` directory.
+- React 19 + TypeScript
+- Vite 8 + Tailwind CSS v4
+- shadcn/ui (`base-nova`) + Lucide Icons
 
-## Using components
+## Setup
 
-To use the components in your app, import them as follows:
+1. Install dependencies:
 
-```tsx
-import { Button } from "@/components/ui/button"
-```
+   ```bash
+   npm install
+   ```
+
+2. Configure environment variables (optional for local dev proxy, required for standalone build/preview):
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Update `VITE_API_URL` in `.env`:
+
+   ```env
+   VITE_API_URL=http://127.0.0.1:8000
+   ```
+
+## Scripts
+
+- **Development server** (proxies `/api` to `http://127.0.0.1:8000`):
+
+  ```bash
+  npm run dev
+  ```
+
+- **Typecheck & Lint**:
+
+  ```bash
+  npm run typecheck
+  npm run lint
+  ```
+
+- **Production build & preview**:
+
+  ```bash
+  npm run build
+  npm run preview
+  ```
+
+## Expected Backend API Endpoints
+
+- `GET /api/jobs` — List all email jobs (`{ jobs: [{ email, isrunning, uptime }], db, collection }`)
+- `POST /api/jobs` — Create a job (`{ email, isrunning, uptime }`)
+- `PATCH /api/jobs/:email` — Update `isrunning` or `uptime`
+- `POST /api/jobs/bulk-status` — Bulk update `isrunning` across all jobs
+- `DELETE /api/jobs/:email` — Delete a job
+
+---
+
+Built by [@lokeshpkz](https://discord.com/invite/9hyVhnqgyQ)
