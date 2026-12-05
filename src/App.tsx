@@ -1122,7 +1122,7 @@ export function App() {
               </Table>
             </div>
 
-            <div className="flex flex-col gap-2.5 md:hidden">
+            <div className="flex flex-col gap-3 md:hidden">
               {paginatedJobs.map((job) => {
                 const busy = Boolean(pendingEmails[job.email])
                 return (
@@ -1151,18 +1151,20 @@ export function App() {
                       </Badge>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                          Left: {formatUptime(job.uptime)}
-                        </span>
-                        {isDeveloper && job.owner && (
-                          <Badge variant="outline" className="font-mono">
-                            @{job.owner}
-                          </Badge>
-                        )}
-                      </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums">
+                        Left: {formatUptime(job.uptime)}
+                      </span>
+                      {isDeveloper && job.owner && (
+                        <Badge variant="outline" className="font-mono">
+                          @{job.owner}
+                        </Badge>
+                      )}
+                    </div>
 
+                    <Separator />
+
+                    <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Switch
                           aria-label={`Toggle ${job.email}`}
@@ -1172,7 +1174,12 @@ export function App() {
                             void handleToggle(job, checked)
                           }
                         />
+                        <span className="text-xs text-muted-foreground">
+                          {job.isrunning ? "Active" : "Paused"}
+                        </span>
+                      </div>
 
+                      <div className="flex items-center gap-1">
                         <Button
                           variant="ghost"
                           size="icon-sm"
@@ -1292,11 +1299,13 @@ export function App() {
   const usersCard = (
     <Card>
       <CardHeader className="border-b">
-        <CardTitle>User Accounts</CardTitle>
-        <CardDescription>
-          Create client credentials with expiry dates. Users only see their own jobs.
-        </CardDescription>
-        <CardAction>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-1">
+            <CardTitle>User Accounts</CardTitle>
+            <CardDescription>
+              Create client credentials with expiry dates. Users only see their own jobs.
+            </CardDescription>
+          </div>
           <Dialog
             open={createUserOpen}
             onOpenChange={(open) => {
@@ -1306,7 +1315,7 @@ export function App() {
           >
             <DialogTrigger
               render={
-                <Button size="sm">
+                <Button size="sm" className="w-full sm:w-auto">
                   <UserPlusIcon data-icon="inline-start" />
                   Create User
                 </Button>
@@ -1388,7 +1397,7 @@ export function App() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
-        </CardAction>
+        </div>
       </CardHeader>
 
       <CardContent>
@@ -1555,11 +1564,18 @@ export function App() {
                       <Badge variant={statusVariant}>{statusLabel}</Badge>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                        Exp: {formatExpiryDate(u.expires_at)} · {u.job_count} jobs
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums">
+                        Exp: {formatExpiryDate(u.expires_at)}
                       </span>
+                      <Badge variant="outline" className="font-mono tabular-nums">
+                        {u.job_count} jobs
+                      </Badge>
+                    </div>
 
+                    <Separator />
+
+                    <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Switch
                           aria-label={`Toggle user ${u.username}`}
@@ -1569,6 +1585,12 @@ export function App() {
                             void handleToggleUserActive(u, checked)
                           }
                         />
+                        <span className="text-xs text-muted-foreground">
+                          {u.is_active ? "Enabled" : "Disabled"}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1">
 
                         <Button
                           variant="ghost"
@@ -1626,7 +1648,7 @@ export function App() {
         )}
       </CardContent>
 
-      <CardFooter className="justify-between text-xs text-muted-foreground">
+      <CardFooter className="flex-wrap justify-between gap-2 text-xs text-muted-foreground">
         <span>Accounts enforced on login, API calls, and workers</span>
         <span className="tabular-nums">{users.length} account(s)</span>
       </CardFooter>
@@ -1937,7 +1959,7 @@ export function App() {
 
         {isDeveloper ? (
           <Tabs defaultValue="jobs" className="gap-4">
-            <TabsList>
+            <TabsList className="grid w-full grid-cols-2 sm:w-fit">
               <TabsTrigger value="jobs">
                 <MailIcon data-icon="inline-start" />
                 Email Jobs
