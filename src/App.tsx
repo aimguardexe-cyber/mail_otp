@@ -10,6 +10,7 @@ import {
   LogOutIcon,
   MailIcon,
   MoonIcon,
+  PencilIcon,
   PlayIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -19,6 +20,8 @@ import {
   SunIcon,
   TerminalIcon,
   Trash2Icon,
+  UserPlusIcon,
+  UsersIcon,
 } from "lucide-react"
 
 import { useTheme } from "@/components/theme-provider"
@@ -65,7 +68,6 @@ import {
 } from "@/components/ui/empty"
 import {
   Field,
-  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
@@ -99,6 +101,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "@/components/ui/toast"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
@@ -110,13 +113,19 @@ import {
   AuthError,
   clearStoredToken,
   createJob,
+  createUser,
   deleteJob,
+  deleteUser,
   fetchJobs,
+  fetchUsers,
   login,
   setAllJobsStatus,
   updateJob,
+  updateUser,
   verifySession,
   type Job,
+  type ManagedUser,
+  type UserInfo,
 } from "@/lib/api"
 
 type StatusFilter = "all" | "running" | "stopped"
@@ -125,6 +134,17 @@ type AuthState = "checking" | "unauthenticated" | "authenticated"
 const PAGE_SIZE = 10
 const DEFAULT_DURATION_SECONDS = 16 * 24 * 60 * 60
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+const USERNAME_PATTERN = /^[a-z0-9_.-]{3,32}$/
+
+function defaultExpiryDate(daysAhead = 30): string {
+  const d = new Date(Date.now() + daysAhead * 86400 * 1000)
+  return d.toISOString().slice(0, 10)
+}
+
+function formatExpiryDate(isoValue: string | null | undefined): string {
+  if (!isoValue) return "Never"
+  return isoValue.slice(0, 10)
+}
 
 function getPageItems(currentPage: number, totalPages: number): Array<number | "ellipsis"> {
   if (totalPages <= 5) {
@@ -182,6 +202,8 @@ export function App() {
   const { theme, setTheme } = useTheme()
 
   const [authState, setAuthState] = React.useState<AuthState>("checking")
+  const [currentUser, setCurrentUser] = React.useState<UserInfo | null>(null)
+  const [loginUsername, setLoginUsername] = React.useState("")
   const [loginPassword, setLoginPassword] = React.useState("")
   const [showPassword, setShowPassword] = React.useState(false)
   const [loginError, setLoginError] = React.useState<string | null>(null)
@@ -201,19 +223,39 @@ export function App() {
 
   const [addOpen, setAddOpen] = React.useState(false)
   const [newEmail, setNewEmail] = React.useState("")
-  const [newRunning, setNewRunning] = React.useState(false)
   const [addError, setAddError] = React.useState<string | null>(null)
   const [submittingAdd, setSubmittingAdd] = React.useState(false)
 
+  const [users, setUsers] = React.useState<ManagedUser[]>([])
+  const [usersLoading, setUsersLoading] = React.useState(false)
+  const [pendingUsers, setPendingUsers] = React.useState<Record<string, boolean>>({})
+
+  const [createUserOpen, setCreateUserOpen] = React.useState(false)
+  const [newUsername, setNewUsername] = React.useState("")
+  const [newUserPassword, setNewUserPassword] = React.useState("")
+  const [newUserExpiry, setNewUserExpiry] = React.useState(() => defaultExpiryDate(30))
+  const [createUserError, setCreateUserError] = React.useState<string | null>(null)
+  const [submittingUser, setSubmittingUser] = React.useState(false)
+
+  const [editUserTarget, setEditUserTarget] = React.useState<ManagedUser | null>(null)
+  const [editUserExpiry, setEditUserExpiry] = React.useState("")
+  const [editUserPassword, setEditUserPassword] = React.useState("")
+  const [editUserError, setEditUserError] = React.useState<string | null>(null)
+  const [submittingEditUser, setSubmittingEditUser] = React.useState(false)
+
+  const isDeveloper = currentUser?.role === "developer"
+
   const handleAuthFailure = React.useCallback((message?: string) => {
     clearStoredToken()
+    setCurrentUser(null)
     setJobs([])
+    setUsers([])
     setAuthState("unauthenticated")
     setLoading(true)
     setError(null)
     if (message) {
       toast.add({
-        title: "Session expired",
+        title: "Session ended",
         description: message,
         type: "warning",
       })
@@ -224,9 +266,14 @@ export function App() {
     let active = true
     const check = async () => {
       try {
-        const ok = await verifySession()
+        const user = await verifySession()
         if (!active) return
-        setAuthState(ok ? "authenticated" : "unauthenticated")
+        if (user) {
+          setCurrentUser(user)
+          setAuthState("authenticated")
+        } else {
+          setAuthState("unauthenticated")
+        }
       } catch (err) {
         if (!active) return
         setAuthState("unauthenticated")
@@ -239,7 +286,7 @@ export function App() {
     }
   }, [])
 
-  const loadJobs = React.useCallback(async () => {
+  const loadData = React.useCallback(async () => {
     try {
       const data = await fetchJobs()
       setJobs(data.jobs)
@@ -247,27 +294,32 @@ export function App() {
       if (typeof data.default_duration === "number" && data.default_duration > 0) {
         setDefaultDuration(data.default_duration)
       }
+      if (isDeveloper) {
+        const userList = await fetchUsers()
+        setUsers(userList)
+      }
       setError(null)
     } catch (err) {
       if (err instanceof AuthError) {
-        handleAuthFailure("Please sign in again.")
+        handleAuthFailure(err.message)
         return
       }
       const message = err instanceof Error ? err.message : "Failed to load jobs."
       setError(message)
     } finally {
       setLoading(false)
+      setUsersLoading(false)
       setRefreshing(false)
     }
-  }, [handleAuthFailure])
+  }, [isDeveloper, handleAuthFailure])
 
   const handleRefresh = () => {
     setRefreshing(true)
-    void loadJobs()
+    void loadData()
   }
 
   React.useEffect(() => {
-    if (authState !== "authenticated") {
+    if (authState !== "authenticated" || !currentUser) {
       return
     }
 
@@ -281,49 +333,62 @@ export function App() {
         if (typeof data.default_duration === "number" && data.default_duration > 0) {
           setDefaultDuration(data.default_duration)
         }
+        if (currentUser.role === "developer") {
+          const userList = await fetchUsers()
+          if (!active) return
+          setUsers(userList)
+        }
         setError(null)
       } catch (err) {
         if (!active) return
         if (err instanceof AuthError) {
-          handleAuthFailure("Please sign in again.")
+          handleAuthFailure(err.message)
           return
         }
         const message = err instanceof Error ? err.message : "Failed to load jobs."
         setError(message)
       } finally {
-        if (active) setLoading(false)
+        if (active) {
+          setLoading(false)
+          setUsersLoading(false)
+        }
       }
     }
     void runInitial()
 
     const timer = window.setInterval(() => {
-      void loadJobs()
+      void loadData()
     }, 3000)
 
     return () => {
       active = false
       window.clearInterval(timer)
     }
-  }, [authState, loadJobs, handleAuthFailure])
+  }, [authState, currentUser, loadData, handleAuthFailure])
 
   const handleLoginSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!loginPassword) {
-      setLoginError("Please enter the password.")
+    const cleanUsername = loginUsername.trim().toLowerCase()
+    if (!cleanUsername || !loginPassword) {
+      setLoginError("Enter both username and password.")
       return
     }
 
     setLoginError(null)
     setLoggingIn(true)
     try {
-      await login(loginPassword)
+      const user = await login(cleanUsername, loginPassword)
       setLoginPassword("")
       setShowPassword(false)
       setLoading(true)
+      if (user.role === "developer") {
+        setUsersLoading(true)
+      }
+      setCurrentUser(user)
       setAuthState("authenticated")
       toast.add({
-        title: "Signed in",
-        description: "Access granted to mail_otp control panel.",
+        title: `Signed in as @${user.username}`,
+        description: user.role === "developer" ? "Main developer access" : "User access",
         type: "success",
       })
     } catch (err) {
@@ -335,7 +400,9 @@ export function App() {
 
   const handleLogout = () => {
     clearStoredToken()
+    setCurrentUser(null)
     setJobs([])
+    setUsers([])
     setLoading(true)
     setError(null)
     setAuthState("unauthenticated")
@@ -385,7 +452,7 @@ export function App() {
       })
     } catch (err) {
       if (err instanceof AuthError) {
-        handleAuthFailure("Please sign in again.")
+        handleAuthFailure(err.message)
         return
       }
       setJobs((prev) =>
@@ -419,7 +486,7 @@ export function App() {
       })
     } catch (err) {
       if (err instanceof AuthError) {
-        handleAuthFailure("Please sign in again.")
+        handleAuthFailure(err.message)
         return
       }
       toast.add({
@@ -444,7 +511,7 @@ export function App() {
       })
     } catch (err) {
       if (err instanceof AuthError) {
-        handleAuthFailure("Please sign in again.")
+        handleAuthFailure(err.message)
         return
       }
       toast.add({
@@ -473,7 +540,7 @@ export function App() {
       })
     } catch (err) {
       if (err instanceof AuthError) {
-        handleAuthFailure("Please sign in again.")
+        handleAuthFailure(err.message)
         return
       }
       toast.add({
@@ -497,27 +564,170 @@ export function App() {
     setAddError(null)
     setSubmittingAdd(true)
     try {
-      const created = await createJob(clean, newRunning)
+      const created = await createJob(clean)
       setJobs((prev) =>
         [...prev, created].sort((a, b) => a.email.localeCompare(b.email))
       )
       setNewEmail("")
-      setNewRunning(false)
       setAddOpen(false)
       toast.add({
-        title: "Email added",
+        title: "Job started",
         description: created.email,
         type: "success",
       })
     } catch (err) {
       if (err instanceof AuthError) {
         setAddOpen(false)
-        handleAuthFailure("Please sign in again.")
+        handleAuthFailure(err.message)
         return
       }
-      setAddError(err instanceof Error ? err.message : "Could not add email.")
+      setAddError(err instanceof Error ? err.message : "Could not start job.")
     } finally {
       setSubmittingAdd(false)
+    }
+  }
+
+  const handleCreateUserSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    const cleanUsername = newUsername.trim().toLowerCase()
+    if (!USERNAME_PATTERN.test(cleanUsername)) {
+      setCreateUserError("Username must be 3-32 chars (a-z, 0-9, _, ., -).")
+      return
+    }
+    if (newUserPassword.length < 4) {
+      setCreateUserError("Password must be at least 4 characters.")
+      return
+    }
+    if (!newUserExpiry) {
+      setCreateUserError("Select an expiry date.")
+      return
+    }
+
+    setCreateUserError(null)
+    setSubmittingUser(true)
+    try {
+      const created = await createUser({
+        username: cleanUsername,
+        password: newUserPassword,
+        expires_at: newUserExpiry,
+      })
+      setUsers((prev) =>
+        [...prev, created].sort((a, b) => a.username.localeCompare(b.username))
+      )
+      setNewUsername("")
+      setNewUserPassword("")
+      setNewUserExpiry(defaultExpiryDate(30))
+      setCreateUserOpen(false)
+      toast.add({
+        title: "User created",
+        description: `@${created.username} expires ${formatExpiryDate(created.expires_at)}`,
+        type: "success",
+      })
+    } catch (err) {
+      if (err instanceof AuthError) {
+        setCreateUserOpen(false)
+        handleAuthFailure(err.message)
+        return
+      }
+      setCreateUserError(err instanceof Error ? err.message : "Could not create user.")
+    } finally {
+      setSubmittingUser(false)
+    }
+  }
+
+  const handleToggleUserActive = async (target: ManagedUser, nextActive: boolean) => {
+    setPendingUsers((prev) => ({ ...prev, [target.username]: true }))
+    try {
+      const updated = await updateUser(target.username, { is_active: nextActive })
+      setUsers((prev) =>
+        prev.map((item) => (item.username === target.username ? updated : item))
+      )
+      toast.add({
+        title: nextActive ? "User enabled" : "User disabled",
+        description: `@${target.username}`,
+        type: "info",
+      })
+      void loadData()
+    } catch (err) {
+      if (err instanceof AuthError) {
+        handleAuthFailure(err.message)
+        return
+      }
+      toast.add({
+        title: "Update failed",
+        description: err instanceof Error ? err.message : "Could not update user.",
+        type: "error",
+      })
+    } finally {
+      setPendingUsers((prev) => ({ ...prev, [target.username]: false }))
+    }
+  }
+
+  const handleEditUserSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!editUserTarget) return
+    if (!editUserExpiry) {
+      setEditUserError("Expiry date is required.")
+      return
+    }
+    if (editUserPassword && editUserPassword.length < 4) {
+      setEditUserError("New password must be at least 4 characters.")
+      return
+    }
+
+    setEditUserError(null)
+    setSubmittingEditUser(true)
+    try {
+      const updated = await updateUser(editUserTarget.username, {
+        expires_at: editUserExpiry,
+        ...(editUserPassword ? { password: editUserPassword } : {}),
+      })
+      setUsers((prev) =>
+        prev.map((item) => (item.username === updated.username ? updated : item))
+      )
+      setEditUserTarget(null)
+      setEditUserPassword("")
+      toast.add({
+        title: "User updated",
+        description: `@${updated.username}`,
+        type: "success",
+      })
+      void loadData()
+    } catch (err) {
+      if (err instanceof AuthError) {
+        setEditUserTarget(null)
+        handleAuthFailure(err.message)
+        return
+      }
+      setEditUserError(err instanceof Error ? err.message : "Could not update user.")
+    } finally {
+      setSubmittingEditUser(false)
+    }
+  }
+
+  const handleDeleteUser = async (username: string) => {
+    setPendingUsers((prev) => ({ ...prev, [username]: true }))
+    try {
+      await deleteUser(username)
+      setUsers((prev) => prev.filter((item) => item.username !== username))
+      setJobs((prev) => prev.filter((item) => item.owner !== username))
+      toast.add({
+        title: "User removed",
+        description: `@${username} and their jobs were deleted`,
+        type: "info",
+      })
+    } catch (err) {
+      if (err instanceof AuthError) {
+        handleAuthFailure(err.message)
+        return
+      }
+      toast.add({
+        title: "Delete failed",
+        description: err instanceof Error ? err.message : "Could not delete user.",
+        type: "error",
+      })
+    } finally {
+      setPendingUsers((prev) => ({ ...prev, [username]: false }))
     }
   }
 
@@ -526,7 +736,11 @@ export function App() {
     return jobs.filter((job) => {
       if (statusFilter === "running" && !job.isrunning) return false
       if (statusFilter === "stopped" && job.isrunning) return false
-      if (query && !job.email.toLowerCase().includes(query)) return false
+      if (query) {
+        const matchesEmail = job.email.toLowerCase().includes(query)
+        const matchesOwner = (job.owner ?? "").toLowerCase().includes(query)
+        if (!matchesEmail && !matchesOwner) return false
+      }
       return true
     })
   }, [jobs, search, statusFilter])
@@ -593,15 +807,31 @@ export function App() {
               <div className="mb-1 flex size-10 items-center justify-center rounded-lg border bg-muted/50 text-foreground">
                 <LockIcon className="size-4" />
               </div>
-              <CardTitle className="text-xl">Admin Access</CardTitle>
+              <CardTitle className="text-xl">Sign In</CardTitle>
               <CardDescription>
-                Enter your password to unlock the mail_otp control panel.
+                Enter your username and password to access mail_otp.
               </CardDescription>
             </CardHeader>
 
             <CardContent className="px-6">
               <form id="login-form" onSubmit={handleLoginSubmit}>
                 <FieldGroup>
+                  <Field data-invalid={loginError ? true : undefined}>
+                    <FieldLabel htmlFor="login-username">Username</FieldLabel>
+                    <Input
+                      id="login-username"
+                      type="text"
+                      placeholder="username"
+                      value={loginUsername}
+                      onChange={(e) => {
+                        setLoginUsername(e.target.value)
+                        if (loginError) setLoginError(null)
+                      }}
+                      aria-invalid={loginError ? true : undefined}
+                      autoFocus
+                    />
+                  </Field>
+
                   <Field data-invalid={loginError ? true : undefined}>
                     <FieldLabel htmlFor="admin-password">Password</FieldLabel>
                     <InputGroup className="h-10">
@@ -615,7 +845,6 @@ export function App() {
                           if (loginError) setLoginError(null)
                         }}
                         aria-invalid={loginError ? true : undefined}
-                        autoFocus
                       />
                       <InputGroupAddon align="inline-end">
                         <InputGroupButton
@@ -657,6 +886,820 @@ export function App() {
     )
   }
 
+  const jobsCard = (
+    <Card>
+      <CardHeader className="gap-4 border-b">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-1">
+            <CardTitle>Email Jobs</CardTitle>
+            <CardDescription>
+              {isDeveloper
+                ? "Viewing all user jobs across MongoDB."
+                : "Viewing only your own email jobs."}
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1 sm:flex-none"
+              disabled={bulkPending || jobs.length === 0}
+              onClick={() => void handleBulkStatus(true)}
+            >
+              <PlayIcon data-icon="inline-start" />
+              Start All
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1 sm:flex-none"
+              disabled={bulkPending || jobs.length === 0}
+              onClick={() => void handleBulkStatus(false)}
+            >
+              <SquareIcon data-icon="inline-start" />
+              Stop All
+            </Button>
+          </div>
+        </div>
+
+        <Separator />
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <InputGroup className="w-full sm:max-w-xs">
+            <InputGroupAddon>
+              <SearchIcon />
+            </InputGroupAddon>
+            <InputGroupInput
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                setPage(1)
+              }}
+              placeholder={isDeveloper ? "Search email or owner..." : "Search by email..."}
+            />
+          </InputGroup>
+
+          <ToggleGroup
+            variant="outline"
+            size="sm"
+            spacing={0}
+            value={[statusFilter]}
+            onValueChange={(values) => {
+              const next = values[0] as StatusFilter | undefined
+              if (next) {
+                setStatusFilter(next)
+                setPage(1)
+              }
+            }}
+          >
+            <ToggleGroupItem value="all">All</ToggleGroupItem>
+            <ToggleGroupItem value="running">Running</ToggleGroupItem>
+            <ToggleGroupItem value="stopped">Stopped</ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+      </CardHeader>
+
+      <CardContent>
+        {loading ? (
+          <div className="flex flex-col gap-3 py-2">
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
+          </div>
+        ) : filteredJobs.length === 0 ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <MailIcon />
+              </EmptyMedia>
+              <EmptyTitle>
+                {jobs.length === 0 ? "No email jobs yet" : "No matching email jobs"}
+              </EmptyTitle>
+              <EmptyDescription>
+                {jobs.length === 0
+                  ? "Add your first email job to start a 16-day worker."
+                  : "Try clearing the search query or changing the status filter."}
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              {jobs.length === 0 ? (
+                <Button size="sm" onClick={() => setAddOpen(true)}>
+                  <PlusIcon data-icon="inline-start" />
+                  Start Job
+                </Button>
+              ) : (
+                hasFilters && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setSearch("")
+                      setStatusFilter("all")
+                      setPage(1)
+                    }}
+                  >
+                    Reset Filters
+                  </Button>
+                )
+              )}
+            </EmptyContent>
+          </Empty>
+        ) : (
+          <>
+            <div className="hidden md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Email</TableHead>
+                    {isDeveloper && <TableHead>Owner</TableHead>}
+                    <TableHead>Status</TableHead>
+                    <TableHead>Uptime</TableHead>
+                    <TableHead>Control</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {paginatedJobs.map((job) => {
+                    const busy = Boolean(pendingEmails[job.email])
+                    return (
+                      <TableRow key={job.email}>
+                        <TableCell className="max-w-72 truncate font-mono text-sm">
+                          {job.email}
+                        </TableCell>
+                        {isDeveloper && (
+                          <TableCell>
+                            <Badge variant="outline" className="font-mono">
+                              @{job.owner}
+                            </Badge>
+                          </TableCell>
+                        )}
+                        <TableCell>
+                          <Badge
+                            variant={
+                              job.isrunning
+                                ? "default"
+                                : job.uptime <= 0
+                                  ? "outline"
+                                  : "secondary"
+                            }
+                          >
+                            {job.isrunning
+                              ? "Running"
+                              : job.uptime <= 0
+                                ? "Expired"
+                                : "Stopped"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
+                          {formatUptime(job.uptime)}
+                        </TableCell>
+                        <TableCell>
+                          <Switch
+                            aria-label={`Toggle ${job.email}`}
+                            checked={job.isrunning}
+                            disabled={busy}
+                            onCheckedChange={(checked) =>
+                              void handleToggle(job, checked)
+                            }
+                          />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`Reset uptime to 16d for ${job.email}`}
+                                    disabled={busy || job.uptime >= defaultDuration}
+                                    onClick={() => void handleResetUptime(job)}
+                                  />
+                                }
+                              >
+                                <RotateCcwIcon />
+                              </TooltipTrigger>
+                              <TooltipContent>Reset to 16d</TooltipContent>
+                            </Tooltip>
+
+                            <AlertDialog>
+                              <AlertDialogTrigger
+                                render={
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`Remove ${job.email}`}
+                                    disabled={busy}
+                                  />
+                                }
+                              >
+                                <Trash2Icon />
+                              </AlertDialogTrigger>
+                              <AlertDialogContent size="sm">
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Remove email job?</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This deletes <span className="font-mono">{job.email}</span> from MongoDB. Any active worker for it will stop automatically.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    variant="destructive"
+                                    onClick={() => void handleDelete(job.email)}
+                                  >
+                                    Remove
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+
+            <div className="flex flex-col gap-2.5 md:hidden">
+              {paginatedJobs.map((job) => {
+                const busy = Boolean(pendingEmails[job.email])
+                return (
+                  <div
+                    key={job.email}
+                    className="flex flex-col gap-3 rounded-lg border bg-background p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 flex-1 truncate font-mono text-sm font-medium">
+                        {job.email}
+                      </span>
+                      <Badge
+                        variant={
+                          job.isrunning
+                            ? "default"
+                            : job.uptime <= 0
+                              ? "outline"
+                              : "secondary"
+                        }
+                      >
+                        {job.isrunning
+                          ? "Running"
+                          : job.uptime <= 0
+                            ? "Expired"
+                            : "Stopped"}
+                      </Badge>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                          Left: {formatUptime(job.uptime)}
+                        </span>
+                        {isDeveloper && job.owner && (
+                          <Badge variant="outline" className="font-mono">
+                            @{job.owner}
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          aria-label={`Toggle ${job.email}`}
+                          checked={job.isrunning}
+                          disabled={busy}
+                          onCheckedChange={(checked) =>
+                            void handleToggle(job, checked)
+                          }
+                        />
+
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Reset uptime to 16d for ${job.email}`}
+                          disabled={busy || job.uptime >= defaultDuration}
+                          onClick={() => void handleResetUptime(job)}
+                        >
+                          <RotateCcwIcon />
+                        </Button>
+
+                        <AlertDialog>
+                          <AlertDialogTrigger
+                            render={
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Remove ${job.email}`}
+                                disabled={busy}
+                              />
+                            }
+                          >
+                            <Trash2Icon />
+                          </AlertDialogTrigger>
+                          <AlertDialogContent size="sm">
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Remove email job?</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                This deletes <span className="font-mono">{job.email}</span> from MongoDB. Any active worker for it will stop automatically.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Cancel</AlertDialogCancel>
+                              <AlertDialogAction
+                                variant="destructive"
+                                onClick={() => void handleDelete(job.email)}
+                              >
+                                Remove
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </>
+        )}
+      </CardContent>
+
+      <CardFooter className="flex-col items-stretch justify-between gap-3 text-xs text-muted-foreground sm:flex-row sm:items-center">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start sm:gap-4">
+          <span>Auto-syncs every 3 seconds</span>
+          <span className="tabular-nums">
+            {filteredJobs.length === 0
+              ? "Showing 0 of 0 emails"
+              : `Showing ${startIndex + 1}–${startIndex + paginatedJobs.length} of ${filteredJobs.length}`}
+          </span>
+        </div>
+
+        {totalPages > 1 && (
+          <Pagination className="mx-0 w-auto justify-center sm:justify-end">
+            <PaginationContent>
+              <PaginationItem>
+                <PaginationPrevious
+                  href="#"
+                  size="sm"
+                  aria-disabled={currentPage === 1}
+                  className={cn(currentPage === 1 && "pointer-events-none opacity-50")}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    if (currentPage > 1) setPage(currentPage - 1)
+                  }}
+                />
+              </PaginationItem>
+
+              {pageItems.map((item, idx) => (
+                <PaginationItem key={item === "ellipsis" ? `ellipsis-${idx}` : item}>
+                  {item === "ellipsis" ? (
+                    <PaginationEllipsis />
+                  ) : (
+                    <PaginationLink
+                      href="#"
+                      size="icon-sm"
+                      isActive={item === currentPage}
+                      onClick={(e) => {
+                        e.preventDefault()
+                        setPage(item)
+                      }}
+                    >
+                      {item}
+                    </PaginationLink>
+                  )}
+                </PaginationItem>
+              ))}
+
+              <PaginationItem>
+                <PaginationNext
+                  href="#"
+                  size="sm"
+                  aria-disabled={currentPage === totalPages}
+                  className={cn(currentPage === totalPages && "pointer-events-none opacity-50")}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    if (currentPage < totalPages) setPage(currentPage + 1)
+                  }}
+                />
+              </PaginationItem>
+            </PaginationContent>
+          </Pagination>
+        )}
+      </CardFooter>
+    </Card>
+  )
+
+  const usersCard = (
+    <Card>
+      <CardHeader className="border-b">
+        <CardTitle>User Accounts</CardTitle>
+        <CardDescription>
+          Create client credentials with expiry dates. Users only see their own jobs.
+        </CardDescription>
+        <CardAction>
+          <Dialog
+            open={createUserOpen}
+            onOpenChange={(open) => {
+              setCreateUserOpen(open)
+              if (!open) setCreateUserError(null)
+            }}
+          >
+            <DialogTrigger
+              render={
+                <Button size="sm">
+                  <UserPlusIcon data-icon="inline-start" />
+                  Create User
+                </Button>
+              }
+            />
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Create User Account</DialogTitle>
+                <DialogDescription>
+                  Issue username, password, and expiry date for a client.
+                </DialogDescription>
+              </DialogHeader>
+
+              <form id="create-user-form" onSubmit={handleCreateUserSubmit}>
+                <FieldGroup>
+                  <Field data-invalid={createUserError ? true : undefined}>
+                    <FieldLabel htmlFor="new-username">Username</FieldLabel>
+                    <Input
+                      id="new-username"
+                      type="text"
+                      placeholder="client1"
+                      value={newUsername}
+                      onChange={(e) => {
+                        setNewUsername(e.target.value)
+                        if (createUserError) setCreateUserError(null)
+                      }}
+                      autoFocus
+                    />
+                  </Field>
+
+                  <Field data-invalid={createUserError ? true : undefined}>
+                    <FieldLabel htmlFor="new-user-password">Password</FieldLabel>
+                    <Input
+                      id="new-user-password"
+                      type="text"
+                      placeholder="Minimum 4 characters"
+                      value={newUserPassword}
+                      onChange={(e) => {
+                        setNewUserPassword(e.target.value)
+                        if (createUserError) setCreateUserError(null)
+                      }}
+                    />
+                  </Field>
+
+                  <Field data-invalid={createUserError ? true : undefined}>
+                    <FieldLabel htmlFor="new-user-expiry">Expiry Date</FieldLabel>
+                    <Input
+                      id="new-user-expiry"
+                      type="date"
+                      value={newUserExpiry}
+                      onChange={(e) => {
+                        setNewUserExpiry(e.target.value)
+                        if (createUserError) setCreateUserError(null)
+                      }}
+                    />
+                    {createUserError ? (
+                      <FieldError>{createUserError}</FieldError>
+                    ) : (
+                      <FieldDescription>
+                        Account and active jobs stop automatically after this date.
+                      </FieldDescription>
+                    )}
+                  </Field>
+                </FieldGroup>
+              </form>
+
+              <DialogFooter>
+                <DialogClose render={<Button variant="outline" />}>
+                  Cancel
+                </DialogClose>
+                <Button
+                  type="submit"
+                  form="create-user-form"
+                  disabled={submittingUser}
+                >
+                  {submittingUser && <Spinner data-icon="inline-start" />}
+                  Create Account
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </CardAction>
+      </CardHeader>
+
+      <CardContent>
+        {usersLoading ? (
+          <div className="flex flex-col gap-3 py-2">
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
+          </div>
+        ) : users.length === 0 ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <UsersIcon />
+              </EmptyMedia>
+              <EmptyTitle>No user accounts yet</EmptyTitle>
+              <EmptyDescription>
+                Create a client account with a password and expiry date.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button size="sm" onClick={() => setCreateUserOpen(true)}>
+                <UserPlusIcon data-icon="inline-start" />
+                Create User
+              </Button>
+            </EmptyContent>
+          </Empty>
+        ) : (
+          <>
+            <div className="hidden md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Username</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Expires</TableHead>
+                    <TableHead>Jobs</TableHead>
+                    <TableHead>Active</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {users.map((u) => {
+                    const busy = Boolean(pendingUsers[u.username])
+                    const statusLabel = !u.is_active
+                      ? "Disabled"
+                      : u.is_expired
+                        ? "Expired"
+                        : "Active"
+                    const statusVariant = !u.is_active
+                      ? "secondary"
+                      : u.is_expired
+                        ? "destructive"
+                        : "default"
+                    return (
+                      <TableRow key={u.username}>
+                        <TableCell className="font-mono text-sm font-medium">
+                          @{u.username}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={statusVariant}>{statusLabel}</Badge>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
+                          {formatExpiryDate(u.expires_at)}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs tabular-nums">
+                          {u.job_count}
+                        </TableCell>
+                        <TableCell>
+                          <Switch
+                            aria-label={`Toggle user ${u.username}`}
+                            checked={u.is_active}
+                            disabled={busy}
+                            onCheckedChange={(checked) =>
+                              void handleToggleUserActive(u, checked)
+                            }
+                          />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`Edit ${u.username}`}
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setEditUserTarget(u)
+                                      setEditUserExpiry(formatExpiryDate(u.expires_at))
+                                      setEditUserPassword("")
+                                      setEditUserError(null)
+                                    }}
+                                  />
+                                }
+                              >
+                                <PencilIcon />
+                              </TooltipTrigger>
+                              <TooltipContent>Edit expiry / password</TooltipContent>
+                            </Tooltip>
+
+                            <AlertDialog>
+                              <AlertDialogTrigger
+                                render={
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`Delete user ${u.username}`}
+                                    disabled={busy}
+                                  />
+                                }
+                              >
+                                <Trash2Icon />
+                              </AlertDialogTrigger>
+                              <AlertDialogContent size="sm">
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Delete @{u.username}?</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This removes @{u.username} and deletes all {u.job_count} of their email job(s).
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    variant="destructive"
+                                    onClick={() => void handleDeleteUser(u.username)}
+                                  >
+                                    Delete User
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+
+            <div className="flex flex-col gap-2.5 md:hidden">
+              {users.map((u) => {
+                const busy = Boolean(pendingUsers[u.username])
+                const statusLabel = !u.is_active
+                  ? "Disabled"
+                  : u.is_expired
+                    ? "Expired"
+                    : "Active"
+                const statusVariant = !u.is_active
+                  ? "secondary"
+                  : u.is_expired
+                    ? "destructive"
+                    : "default"
+                return (
+                  <div
+                    key={u.username}
+                    className="flex flex-col gap-3 rounded-lg border bg-background p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-sm font-medium">
+                        @{u.username}
+                      </span>
+                      <Badge variant={statusVariant}>{statusLabel}</Badge>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                        Exp: {formatExpiryDate(u.expires_at)} · {u.job_count} jobs
+                      </span>
+
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          aria-label={`Toggle user ${u.username}`}
+                          checked={u.is_active}
+                          disabled={busy}
+                          onCheckedChange={(checked) =>
+                            void handleToggleUserActive(u, checked)
+                          }
+                        />
+
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Edit ${u.username}`}
+                          disabled={busy}
+                          onClick={() => {
+                            setEditUserTarget(u)
+                            setEditUserExpiry(formatExpiryDate(u.expires_at))
+                            setEditUserPassword("")
+                            setEditUserError(null)
+                          }}
+                        >
+                          <PencilIcon />
+                        </Button>
+
+                        <AlertDialog>
+                          <AlertDialogTrigger
+                            render={
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Delete user ${u.username}`}
+                                disabled={busy}
+                              />
+                            }
+                          >
+                            <Trash2Icon />
+                          </AlertDialogTrigger>
+                          <AlertDialogContent size="sm">
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Delete @{u.username}?</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                This removes @{u.username} and deletes all {u.job_count} of their email job(s).
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Cancel</AlertDialogCancel>
+                              <AlertDialogAction
+                                variant="destructive"
+                                onClick={() => void handleDeleteUser(u.username)}
+                              >
+                                Delete User
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </>
+        )}
+      </CardContent>
+
+      <CardFooter className="justify-between text-xs text-muted-foreground">
+        <span>Accounts enforced on login, API calls, and workers</span>
+        <span className="tabular-nums">{users.length} account(s)</span>
+      </CardFooter>
+
+      <Dialog
+        open={Boolean(editUserTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditUserTarget(null)
+            setEditUserError(null)
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit @{editUserTarget?.username}</DialogTitle>
+            <DialogDescription>
+              Update account expiry date or optionally set a new password.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form id="edit-user-form" onSubmit={handleEditUserSubmit}>
+            <FieldGroup>
+              <Field data-invalid={editUserError ? true : undefined}>
+                <FieldLabel htmlFor="edit-user-expiry">Expiry Date</FieldLabel>
+                <Input
+                  id="edit-user-expiry"
+                  type="date"
+                  value={editUserExpiry}
+                  onChange={(e) => {
+                    setEditUserExpiry(e.target.value)
+                    if (editUserError) setEditUserError(null)
+                  }}
+                />
+              </Field>
+
+              <Field data-invalid={editUserError ? true : undefined}>
+                <FieldLabel htmlFor="edit-user-password">
+                  New Password (optional)
+                </FieldLabel>
+                <Input
+                  id="edit-user-password"
+                  type="text"
+                  placeholder="Leave blank to keep current password"
+                  value={editUserPassword}
+                  onChange={(e) => {
+                    setEditUserPassword(e.target.value)
+                    if (editUserError) setEditUserError(null)
+                  }}
+                />
+                {editUserError && <FieldError>{editUserError}</FieldError>}
+              </Field>
+            </FieldGroup>
+          </form>
+
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>
+              Cancel
+            </DialogClose>
+            <Button
+              type="submit"
+              form="edit-user-form"
+              disabled={submittingEditUser}
+            >
+              {submittingEditUser && <Spinner data-icon="inline-start" />}
+              Save Changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  )
+
   return (
     <div className="flex min-h-svh flex-col bg-background text-foreground">
       <header className="sticky top-0 z-40 w-full border-b bg-background/95 backdrop-blur-xs">
@@ -670,15 +1713,26 @@ export function App() {
                 mail_otp
               </span>
               <Badge variant="outline" className="hidden font-mono sm:inline-flex">
-                {dbNamespace}
+                @{currentUser?.username}
               </Badge>
+              {isDeveloper ? (
+                <Badge variant="secondary" className="hidden sm:inline-flex">
+                  Developer
+                </Badge>
+              ) : (
+                currentUser?.expires_at && (
+                  <Badge variant="secondary" className="hidden font-mono sm:inline-flex">
+                    Exp {formatExpiryDate(currentUser.expires_at)}
+                  </Badge>
+                )
+              )}
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
             <Badge
               variant={error ? "destructive" : "secondary"}
-              className="hidden sm:inline-flex"
+              className="hidden md:inline-flex"
             >
               {error ? "Disconnected" : "Live · 3s"}
             </Badge>
@@ -754,9 +1808,9 @@ export function App() {
               />
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Add Email Job</DialogTitle>
+                  <DialogTitle>Start Email Job</DialogTitle>
                   <DialogDescription>
-                    Starts with a 16-day countdown in {dbNamespace}.
+                    Starts immediately with a 16-day countdown in {dbNamespace}.
                   </DialogDescription>
                 </DialogHeader>
 
@@ -780,23 +1834,9 @@ export function App() {
                         <FieldError>{addError}</FieldError>
                       ) : (
                         <FieldDescription>
-                          Stored as lowercase in {dbNamespace}.
+                          Stored as lowercase and starts running right away.
                         </FieldDescription>
                       )}
-                    </Field>
-
-                    <Field orientation="horizontal">
-                      <FieldContent>
-                        <FieldLabel htmlFor="job-running">Start immediately</FieldLabel>
-                        <FieldDescription>
-                          Sets initial isrunning flag to true.
-                        </FieldDescription>
-                      </FieldContent>
-                      <Switch
-                        id="job-running"
-                        checked={newRunning}
-                        onCheckedChange={setNewRunning}
-                      />
                     </Field>
                   </FieldGroup>
                 </form>
@@ -810,8 +1850,12 @@ export function App() {
                     form="add-email-form"
                     disabled={submittingAdd}
                   >
-                    {submittingAdd && <Spinner data-icon="inline-start" />}
-                    Save Email
+                    {submittingAdd ? (
+                      <Spinner data-icon="inline-start" />
+                    ) : (
+                      <PlayIcon data-icon="inline-start" />
+                    )}
+                    Start Job
                   </Button>
                 </DialogFooter>
               </DialogContent>
@@ -826,7 +1870,7 @@ export function App() {
             Worker Control
           </h1>
           <p className="text-sm text-muted-foreground">
-            Manage MongoDB email jobs, toggle running state, and monitor live uptime.
+            Manage email jobs, toggle running state, and monitor 16-day uptime.
           </p>
         </div>
 
@@ -891,389 +1935,25 @@ export function App() {
           </Alert>
         )}
 
-        <Card>
-          <CardHeader className="gap-4 border-b">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-col gap-1">
-                <CardTitle>Email Jobs</CardTitle>
-                <CardDescription>
-                  Switch off any email to stop its active worker automatically.
-                </CardDescription>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="flex-1 sm:flex-none"
-                  disabled={bulkPending || jobs.length === 0}
-                  onClick={() => void handleBulkStatus(true)}
-                >
-                  <PlayIcon data-icon="inline-start" />
-                  Start All
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="flex-1 sm:flex-none"
-                  disabled={bulkPending || jobs.length === 0}
-                  onClick={() => void handleBulkStatus(false)}
-                >
-                  <SquareIcon data-icon="inline-start" />
-                  Stop All
-                </Button>
-              </div>
-            </div>
+        {isDeveloper ? (
+          <Tabs defaultValue="jobs" className="gap-4">
+            <TabsList>
+              <TabsTrigger value="jobs">
+                <MailIcon data-icon="inline-start" />
+                Email Jobs
+              </TabsTrigger>
+              <TabsTrigger value="users">
+                <UsersIcon data-icon="inline-start" />
+                Users ({users.length})
+              </TabsTrigger>
+            </TabsList>
 
-            <Separator />
-
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <InputGroup className="w-full sm:max-w-xs">
-                <InputGroupAddon>
-                  <SearchIcon />
-                </InputGroupAddon>
-                <InputGroupInput
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value)
-                    setPage(1)
-                  }}
-                  placeholder="Search by email..."
-                />
-              </InputGroup>
-
-              <ToggleGroup
-                variant="outline"
-                size="sm"
-                spacing={0}
-                value={[statusFilter]}
-                onValueChange={(values) => {
-                  const next = values[0] as StatusFilter | undefined
-                  if (next) {
-                    setStatusFilter(next)
-                    setPage(1)
-                  }
-                }}
-              >
-                <ToggleGroupItem value="all">All</ToggleGroupItem>
-                <ToggleGroupItem value="running">Running</ToggleGroupItem>
-                <ToggleGroupItem value="stopped">Stopped</ToggleGroupItem>
-              </ToggleGroup>
-            </div>
-          </CardHeader>
-
-          <CardContent>
-            {loading ? (
-              <div className="flex flex-col gap-3 py-2">
-                <Skeleton className="h-11 w-full" />
-                <Skeleton className="h-11 w-full" />
-                <Skeleton className="h-11 w-full" />
-              </div>
-            ) : filteredJobs.length === 0 ? (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <MailIcon />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    {jobs.length === 0 ? "No email jobs yet" : "No matching email jobs"}
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    {jobs.length === 0
-                      ? "Add your first email job to start controlling workers from here."
-                      : "Try clearing the search query or changing the status filter."}
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  {jobs.length === 0 ? (
-                    <Button size="sm" onClick={() => setAddOpen(true)}>
-                      <PlusIcon data-icon="inline-start" />
-                      Add Email
-                    </Button>
-                  ) : (
-                    hasFilters && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setSearch("")
-                          setStatusFilter("all")
-                          setPage(1)
-                        }}
-                      >
-                        Reset Filters
-                      </Button>
-                    )
-                  )}
-                </EmptyContent>
-              </Empty>
-            ) : (
-              <>
-                <div className="hidden md:block">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Email</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Uptime</TableHead>
-                        <TableHead>Control</TableHead>
-                        <TableHead className="text-right">Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {paginatedJobs.map((job) => {
-                        const busy = Boolean(pendingEmails[job.email])
-                        return (
-                          <TableRow key={job.email}>
-                            <TableCell className="max-w-72 truncate font-mono text-sm">
-                              {job.email}
-                            </TableCell>
-                            <TableCell>
-                              <Badge
-                                variant={
-                                  job.isrunning
-                                    ? "default"
-                                    : job.uptime <= 0
-                                      ? "outline"
-                                      : "secondary"
-                                }
-                              >
-                                {job.isrunning
-                                  ? "Running"
-                                  : job.uptime <= 0
-                                    ? "Expired"
-                                    : "Stopped"}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
-                              {formatUptime(job.uptime)}
-                            </TableCell>
-                            <TableCell>
-                              <Switch
-                                aria-label={`Toggle ${job.email}`}
-                                checked={job.isrunning}
-                                disabled={busy}
-                                onCheckedChange={(checked) =>
-                                  void handleToggle(job, checked)
-                                }
-                              />
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex items-center justify-end gap-1">
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={
-                                      <Button
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label={`Reset uptime to 16d for ${job.email}`}
-                                        disabled={busy || job.uptime >= defaultDuration}
-                                        onClick={() => void handleResetUptime(job)}
-                                      />
-                                    }
-                                  >
-                                    <RotateCcwIcon />
-                                  </TooltipTrigger>
-                                  <TooltipContent>Reset to 16d</TooltipContent>
-                                </Tooltip>
-
-                                <AlertDialog>
-                                  <AlertDialogTrigger
-                                    render={
-                                      <Button
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label={`Remove ${job.email}`}
-                                        disabled={busy}
-                                      />
-                                    }
-                                  >
-                                    <Trash2Icon />
-                                  </AlertDialogTrigger>
-                                  <AlertDialogContent size="sm">
-                                    <AlertDialogHeader>
-                                      <AlertDialogTitle>Remove email job?</AlertDialogTitle>
-                                      <AlertDialogDescription>
-                                        This deletes <span className="font-mono">{job.email}</span> from MongoDB. Any active worker for it will stop automatically.
-                                      </AlertDialogDescription>
-                                    </AlertDialogHeader>
-                                    <AlertDialogFooter>
-                                      <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                      <AlertDialogAction
-                                        variant="destructive"
-                                        onClick={() => void handleDelete(job.email)}
-                                      >
-                                        Remove
-                                      </AlertDialogAction>
-                                    </AlertDialogFooter>
-                                  </AlertDialogContent>
-                                </AlertDialog>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-
-                <div className="flex flex-col gap-2.5 md:hidden">
-                  {paginatedJobs.map((job) => {
-                    const busy = Boolean(pendingEmails[job.email])
-                    return (
-                      <div
-                        key={job.email}
-                        className="flex flex-col gap-3 rounded-lg border bg-background p-3.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="min-w-0 flex-1 truncate font-mono text-sm font-medium">
-                            {job.email}
-                          </span>
-                          <Badge
-                            variant={
-                              job.isrunning
-                                ? "default"
-                                : job.uptime <= 0
-                                  ? "outline"
-                                  : "secondary"
-                            }
-                          >
-                            {job.isrunning
-                              ? "Running"
-                              : job.uptime <= 0
-                                ? "Expired"
-                                : "Stopped"}
-                          </Badge>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                            Left: {formatUptime(job.uptime)}
-                          </span>
-
-                          <div className="flex items-center gap-2">
-                            <Switch
-                              aria-label={`Toggle ${job.email}`}
-                              checked={job.isrunning}
-                              disabled={busy}
-                              onCheckedChange={(checked) =>
-                                void handleToggle(job, checked)
-                              }
-                            />
-
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Reset uptime to 16d for ${job.email}`}
-                              disabled={busy || job.uptime >= defaultDuration}
-                              onClick={() => void handleResetUptime(job)}
-                            >
-                              <RotateCcwIcon />
-                            </Button>
-
-                            <AlertDialog>
-                              <AlertDialogTrigger
-                                render={
-                                  <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    aria-label={`Remove ${job.email}`}
-                                    disabled={busy}
-                                  />
-                                }
-                              >
-                                <Trash2Icon />
-                              </AlertDialogTrigger>
-                              <AlertDialogContent size="sm">
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Remove email job?</AlertDialogTitle>
-                                  <AlertDialogDescription>
-                                    This deletes <span className="font-mono">{job.email}</span> from MongoDB. Any active worker for it will stop automatically.
-                                  </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                  <AlertDialogAction
-                                    variant="destructive"
-                                    onClick={() => void handleDelete(job.email)}
-                                  >
-                                    Remove
-                                  </AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
-                          </div>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </>
-            )}
-          </CardContent>
-
-          <CardFooter className="flex-col items-stretch justify-between gap-3 text-xs text-muted-foreground sm:flex-row sm:items-center">
-            <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start sm:gap-4">
-              <span>Auto-syncs every 3 seconds</span>
-              <span className="tabular-nums">
-                {filteredJobs.length === 0
-                  ? "Showing 0 of 0 emails"
-                  : `Showing ${startIndex + 1}–${startIndex + paginatedJobs.length} of ${filteredJobs.length}`}
-              </span>
-            </div>
-
-            {totalPages > 1 && (
-              <Pagination className="mx-0 w-auto justify-center sm:justify-end">
-                <PaginationContent>
-                  <PaginationItem>
-                    <PaginationPrevious
-                      href="#"
-                      size="sm"
-                      aria-disabled={currentPage === 1}
-                      className={cn(currentPage === 1 && "pointer-events-none opacity-50")}
-                      onClick={(e) => {
-                        e.preventDefault()
-                        if (currentPage > 1) setPage(currentPage - 1)
-                      }}
-                    />
-                  </PaginationItem>
-
-                  {pageItems.map((item, idx) => (
-                    <PaginationItem key={item === "ellipsis" ? `ellipsis-${idx}` : item}>
-                      {item === "ellipsis" ? (
-                        <PaginationEllipsis />
-                      ) : (
-                        <PaginationLink
-                          href="#"
-                          size="icon-sm"
-                          isActive={item === currentPage}
-                          onClick={(e) => {
-                            e.preventDefault()
-                            setPage(item)
-                          }}
-                        >
-                          {item}
-                        </PaginationLink>
-                      )}
-                    </PaginationItem>
-                  ))}
-
-                  <PaginationItem>
-                    <PaginationNext
-                      href="#"
-                      size="sm"
-                      aria-disabled={currentPage === totalPages}
-                      className={cn(currentPage === totalPages && "pointer-events-none opacity-50")}
-                      onClick={(e) => {
-                        e.preventDefault()
-                        if (currentPage < totalPages) setPage(currentPage + 1)
-                      }}
-                    />
-                  </PaginationItem>
-                </PaginationContent>
-              </Pagination>
-            )}
-          </CardFooter>
-        </Card>
+            <TabsContent value="jobs">{jobsCard}</TabsContent>
+            <TabsContent value="users">{usersCard}</TabsContent>
+          </Tabs>
+        ) : (
+          jobsCard
+        )}
       </main>
 
       <BrandFooter />

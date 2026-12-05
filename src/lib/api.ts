@@ -1,7 +1,25 @@
+export type UserRole = "developer" | "user"
+
+export interface UserInfo {
+  username: string
+  role: UserRole
+  expires_at: string | null
+}
+
+export interface ManagedUser {
+  username: string
+  expires_at: string
+  is_active: boolean
+  is_expired: boolean
+  created_at: string
+  job_count: number
+}
+
 export interface Job {
   email: string
   isrunning: boolean
   uptime: number
+  owner?: string
 }
 
 export interface JobsResponse {
@@ -78,11 +96,11 @@ async function parseJson<T>(res: Response): Promise<T> {
   return data as T
 }
 
-export async function login(password: string): Promise<string> {
+export async function login(username: string, password: string): Promise<UserInfo> {
   const res = await fetch(apiUrl("/api/auth/login"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password }),
+    body: JSON.stringify({ username, password }),
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
@@ -91,29 +109,30 @@ export async function login(password: string): Promise<string> {
     throw new Error(message)
   }
   const token = String(data?.token ?? "")
-  if (!token) {
-    throw new Error("Server did not return an auth token.")
+  if (!token || !data?.user) {
+    throw new Error("Server returned an incomplete login response.")
   }
   setStoredToken(token)
-  return token
+  return data.user as UserInfo
 }
 
-export async function verifySession(): Promise<boolean> {
+export async function verifySession(): Promise<UserInfo | null> {
   const token = getStoredToken()
   if (!token) {
-    return false
+    return null
   }
   const res = await fetch(apiUrl("/api/auth/verify"), {
     headers: authHeaders(),
   })
-  if (res.status === 401) {
+  if (res.status === 401 || res.status === 403) {
     clearStoredToken()
-    return false
+    return null
   }
   if (!res.ok) {
     throw new Error(`Verification failed (${res.status})`)
   }
-  return true
+  const data = await res.json().catch(() => ({}))
+  return (data?.user as UserInfo) ?? null
 }
 
 export async function fetchJobs(): Promise<JobsResponse> {
@@ -123,11 +142,11 @@ export async function fetchJobs(): Promise<JobsResponse> {
   return parseJson<JobsResponse>(res)
 }
 
-export async function createJob(email: string, isrunning: boolean): Promise<Job> {
+export async function createJob(email: string): Promise<Job> {
   const res = await fetch(apiUrl("/api/jobs"), {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ email, isrunning }),
+    body: JSON.stringify({ email, isrunning: true }),
   })
   const data = await parseJson<{ job: Job }>(res)
   return data.job
@@ -158,6 +177,53 @@ export async function setAllJobsStatus(isrunning: boolean): Promise<number> {
 
 export async function deleteJob(email: string): Promise<void> {
   const res = await fetch(apiUrl(`/api/jobs/${encodeURIComponent(email)}`), {
+    method: "DELETE",
+    headers: authHeaders(),
+  })
+  await parseJson<{ deleted: string }>(res)
+}
+
+export async function fetchUsers(): Promise<ManagedUser[]> {
+  const res = await fetch(apiUrl("/api/users"), {
+    headers: authHeaders(),
+  })
+  const data = await parseJson<{ users: ManagedUser[] }>(res)
+  return data.users
+}
+
+export async function createUser(payload: {
+  username: string
+  password: string
+  expires_at: string
+}): Promise<ManagedUser> {
+  const res = await fetch(apiUrl("/api/users"), {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  })
+  const data = await parseJson<{ user: ManagedUser }>(res)
+  return data.user
+}
+
+export async function updateUser(
+  username: string,
+  payload: {
+    expires_at?: string
+    is_active?: boolean
+    password?: string
+  }
+): Promise<ManagedUser> {
+  const res = await fetch(apiUrl(`/api/users/${encodeURIComponent(username)}`), {
+    method: "PATCH",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  })
+  const data = await parseJson<{ user: ManagedUser }>(res)
+  return data.user
+}
+
+export async function deleteUser(username: string): Promise<void> {
+  const res = await fetch(apiUrl(`/api/users/${encodeURIComponent(username)}`), {
     method: "DELETE",
     headers: authHeaders(),
   })

@@ -60,13 +60,17 @@ A minimal, responsive 2D flat web dashboard built with **React**, **TypeScript**
 
 ## Expected Backend API Endpoints
 
-- `POST /api/auth/login` — Authenticate with admin password (`{ password }`) -> returns `{ token, expires_in }`
-- `GET /api/auth/verify` — Validate `Authorization: Bearer <token>` header
-- `GET /api/jobs` — List all email jobs (`{ jobs: [{ email, isrunning, uptime }], db, collection }`)
-- `POST /api/jobs` — Create a job (`{ email, isrunning, uptime }`)
-- `PATCH /api/jobs/:email` — Update `isrunning` or `uptime`
-- `POST /api/jobs/bulk-status` — Bulk update `isrunning` across all jobs
-- `DELETE /api/jobs/:email` — Delete a job
+- `POST /api/auth/login` — Authenticate with `{ username, password }` -> returns `{ token, expires_in, user }`
+- `GET /api/auth/verify` — Validate `Authorization: Bearer <token>` and return user role/expiry
+- `GET /api/jobs` — List email jobs (all for `developer`, own jobs only for `user`)
+- `POST /api/jobs` — Start a new 16-day job (`{ email, isrunning: true }`)
+- `PATCH /api/jobs/:email` — Update `isrunning`, `uptime`, or `reset_uptime` (scoped by owner)
+- `POST /api/jobs/bulk-status` — Bulk update `isrunning` (scoped by owner)
+- `DELETE /api/jobs/:email` — Delete a job (scoped by owner)
+- `GET /api/users` — List client user accounts (`developer` only)
+- `POST /api/users` — Create user with `{ username, password, expires_at }` (`developer` only)
+- `PATCH /api/users/:username` — Update user expiry, password, or active status (`developer` only)
+- `DELETE /api/users/:username` — Delete user and their jobs (`developer` only)
 
 ---
 
