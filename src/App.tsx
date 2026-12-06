@@ -784,7 +784,7 @@ export function App() {
                 <TerminalIcon className="size-4" />
               </div>
               <span className="font-heading text-sm font-semibold tracking-tight sm:text-base">
-                mail_otp
+                Pushpa Mail OTP
               </span>
             </div>
 
@@ -1730,7 +1730,7 @@ export function App() {
             </div>
             <div className="flex min-w-0 items-center gap-2">
               <span className="truncate font-heading text-sm font-semibold tracking-tight sm:text-base">
-                mail_otp
+                Pushpa Mail OTP
               </span>
               {!isDeveloper && currentUser?.expires_at && (
                 <Badge variant="outline" className="hidden font-mono sm:inline-flex">
