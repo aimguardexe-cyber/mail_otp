@@ -3,7 +3,6 @@ import * as React from "react"
 import {
   ActivityIcon,
   AlertCircleIcon,
-  ClockIcon,
   EyeIcon,
   EyeOffIcon,
   LockIcon,
@@ -758,7 +757,6 @@ export function App() {
   )
 
   const runningCount = jobs.filter((job) => job.isrunning).length
-  const totalUptime = jobs.reduce((sum, job) => sum + job.uptime, 0)
   const isDark = theme === "dark"
   const hasFilters = Boolean(search.trim()) || statusFilter !== "all"
 
@@ -782,7 +780,7 @@ export function App() {
         <header className="w-full border-b bg-background">
           <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
             <div className="flex items-center gap-2.5">
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted/50 text-foreground">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
                 <TerminalIcon className="size-4" />
               </div>
               <span className="font-heading text-sm font-semibold tracking-tight sm:text-base">
@@ -804,7 +802,7 @@ export function App() {
         <main className="flex flex-1 items-center justify-center px-4 py-10 sm:px-6">
           <Card className="w-full max-w-md gap-6 py-6">
             <CardHeader className="gap-2 px-6">
-              <div className="mb-1 flex size-10 items-center justify-center rounded-lg border bg-muted/50 text-foreground">
+              <div className="mb-1 flex size-10 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
                 <LockIcon className="size-4" />
               </div>
               <CardTitle className="text-xl">Sign In</CardTitle>
@@ -1037,9 +1035,9 @@ export function App() {
                           <Badge
                             variant={
                               job.isrunning
-                                ? "default"
+                                ? "success"
                                 : job.uptime <= 0
-                                  ? "outline"
+                                  ? "warning"
                                   : "secondary"
                             }
                           >
@@ -1137,9 +1135,9 @@ export function App() {
                       <Badge
                         variant={
                           job.isrunning
-                            ? "default"
+                            ? "success"
                             : job.uptime <= 0
-                              ? "outline"
+                              ? "warning"
                               : "secondary"
                         }
                       >
@@ -1447,10 +1445,10 @@ export function App() {
                         ? "Expired"
                         : "Active"
                     const statusVariant = !u.is_active
-                      ? "secondary"
+                      ? "destructive"
                       : u.is_expired
-                        ? "destructive"
-                        : "default"
+                        ? "warning"
+                        : "success"
                     return (
                       <TableRow key={u.username}>
                         <TableCell className="font-mono text-sm font-medium">
@@ -1548,10 +1546,10 @@ export function App() {
                     ? "Expired"
                     : "Active"
                 const statusVariant = !u.is_active
-                  ? "secondary"
+                  ? "destructive"
                   : u.is_expired
-                    ? "destructive"
-                    : "default"
+                    ? "warning"
+                    : "success"
                 return (
                   <div
                     key={u.username}
@@ -1727,33 +1725,24 @@ export function App() {
       <header className="sticky top-0 z-40 w-full border-b bg-background/95 backdrop-blur-xs">
         <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted/50 text-foreground">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
               <TerminalIcon className="size-4" />
             </div>
             <div className="flex min-w-0 items-center gap-2">
               <span className="truncate font-heading text-sm font-semibold tracking-tight sm:text-base">
                 mail_otp
               </span>
-              <Badge variant="outline" className="hidden font-mono sm:inline-flex">
-                @{currentUser?.username}
-              </Badge>
-              {isDeveloper ? (
-                <Badge variant="secondary" className="hidden sm:inline-flex">
-                  Developer
+              {!isDeveloper && currentUser?.expires_at && (
+                <Badge variant="outline" className="hidden font-mono sm:inline-flex">
+                  Exp {formatExpiryDate(currentUser.expires_at)}
                 </Badge>
-              ) : (
-                currentUser?.expires_at && (
-                  <Badge variant="secondary" className="hidden font-mono sm:inline-flex">
-                    Exp {formatExpiryDate(currentUser.expires_at)}
-                  </Badge>
-                )
               )}
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
             <Badge
-              variant={error ? "destructive" : "secondary"}
+              variant={error ? "destructive" : "success"}
               className="hidden md:inline-flex"
             >
               {error ? "Disconnected" : "Live · 3s"}
@@ -1896,13 +1885,13 @@ export function App() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Card size="sm">
             <CardHeader>
               <CardDescription>Total Emails</CardDescription>
               <CardTitle className="text-2xl tabular-nums">{jobs.length}</CardTitle>
               <CardAction>
-                <div className="flex size-8 items-center justify-center rounded-lg border bg-muted/50 text-muted-foreground">
+                <div className="flex size-9 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
                   <MailIcon className="size-4" />
                 </div>
               </CardAction>
@@ -1920,22 +1909,8 @@ export function App() {
                 </span>
               </CardTitle>
               <CardAction>
-                <div className="flex size-8 items-center justify-center rounded-lg border bg-muted/50 text-muted-foreground">
+                <div className="flex size-9 items-center justify-center rounded-lg border border-success/25 bg-success/12 text-success">
                   <ActivityIcon className="size-4" />
-                </div>
-              </CardAction>
-            </CardHeader>
-          </Card>
-
-          <Card size="sm">
-            <CardHeader>
-              <CardDescription>Remaining Uptime</CardDescription>
-              <CardTitle className="text-2xl tabular-nums">
-                {formatUptime(totalUptime)}
-              </CardTitle>
-              <CardAction>
-                <div className="flex size-8 items-center justify-center rounded-lg border bg-muted/50 text-muted-foreground">
-                  <ClockIcon className="size-4" />
                 </div>
               </CardAction>
             </CardHeader>
