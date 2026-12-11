@@ -1053,13 +1053,9 @@ export function App() {
                           {formatUptime(job.uptime)}
                         </TableCell>
                         <TableCell className="font-mono text-xs tabular-nums">
-                          <div className="flex items-center gap-2 whitespace-nowrap">
-                            <span className="font-medium text-foreground">
-                              {job.total_requests}
-                            </span>
-                            <span className="text-border">·</span>
+                          <div className="flex items-center gap-1.5 whitespace-nowrap">
                             <span className="text-success">200: {job.status_200}</span>
-                            <span className="text-border">·</span>
+                            <span className="text-muted-foreground">/</span>
                             <span className="text-warning">429: {job.status_429}</span>
                           </div>
                         </TableCell>
@@ -1170,24 +1166,12 @@ export function App() {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-xs tabular-nums">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-muted-foreground">Req</span>
-                        <span className="font-medium text-foreground">
-                          {job.total_requests}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-muted-foreground">200</span>
-                        <span className="font-medium text-success">
-                          {job.status_200}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-muted-foreground">429</span>
-                        <span className="font-medium text-warning">
-                          {job.status_429}
-                        </span>
+                    <div className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-xs tabular-nums">
+                      <span className="text-muted-foreground">Req</span>
+                      <div className="flex items-center gap-1.5 whitespace-nowrap">
+                        <span className="text-success">200: {job.status_200}</span>
+                        <span className="text-muted-foreground">/</span>
+                        <span className="text-warning">429: {job.status_429}</span>
                       </div>
                     </div>
 
