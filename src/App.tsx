@@ -1052,17 +1052,15 @@ export function App() {
                         <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
                           {formatUptime(job.uptime)}
                         </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-1.5">
-                            <Badge variant="outline" className="font-mono tabular-nums">
-                              Req {job.total_requests}
-                            </Badge>
-                            <Badge variant="success" className="font-mono tabular-nums">
-                              200: {job.status_200}
-                            </Badge>
-                            <Badge variant="warning" className="font-mono tabular-nums">
-                              429: {job.status_429}
-                            </Badge>
+                        <TableCell className="font-mono text-xs tabular-nums">
+                          <div className="flex items-center gap-2 whitespace-nowrap">
+                            <span className="font-medium text-foreground">
+                              {job.total_requests}
+                            </span>
+                            <span className="text-border">·</span>
+                            <span className="text-success">200: {job.status_200}</span>
+                            <span className="text-border">·</span>
+                            <span className="text-warning">429: {job.status_429}</span>
                           </div>
                         </TableCell>
                         <TableCell>
@@ -1163,27 +1161,34 @@ export function App() {
                       </Badge>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums">
-                        Left: {formatUptime(job.uptime)}
+                    <div className="flex items-center justify-between gap-2 font-mono text-xs text-muted-foreground tabular-nums">
+                      <span className="whitespace-nowrap">
+                        Left {formatUptime(job.uptime)}
                       </span>
                       {isDeveloper && job.owner && (
-                        <Badge variant="outline" className="font-mono">
-                          @{job.owner}
-                        </Badge>
+                        <span className="truncate">@{job.owner}</span>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="outline" className="font-mono tabular-nums">
-                        Req {job.total_requests}
-                      </Badge>
-                      <Badge variant="success" className="font-mono tabular-nums">
-                        200: {job.status_200}
-                      </Badge>
-                      <Badge variant="warning" className="font-mono tabular-nums">
-                        429: {job.status_429}
-                      </Badge>
+                    <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-xs tabular-nums">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-muted-foreground">Req</span>
+                        <span className="font-medium text-foreground">
+                          {job.total_requests}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-muted-foreground">200</span>
+                        <span className="font-medium text-success">
+                          {job.status_200}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-muted-foreground">429</span>
+                        <span className="font-medium text-warning">
+                          {job.status_429}
+                        </span>
+                      </div>
                     </div>
 
                     <Separator />
