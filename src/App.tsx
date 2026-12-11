@@ -1012,6 +1012,7 @@ export function App() {
                     {isDeveloper && <TableHead>Owner</TableHead>}
                     <TableHead>Status</TableHead>
                     <TableHead>Uptime</TableHead>
+                    <TableHead>Requests</TableHead>
                     <TableHead>Control</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
@@ -1050,6 +1051,19 @@ export function App() {
                         </TableCell>
                         <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
                           {formatUptime(job.uptime)}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-1.5">
+                            <Badge variant="outline" className="font-mono tabular-nums">
+                              Req {job.total_requests}
+                            </Badge>
+                            <Badge variant="success" className="font-mono tabular-nums">
+                              200: {job.status_200}
+                            </Badge>
+                            <Badge variant="warning" className="font-mono tabular-nums">
+                              429: {job.status_429}
+                            </Badge>
+                          </div>
                         </TableCell>
                         <TableCell>
                           <Switch
@@ -1158,6 +1172,18 @@ export function App() {
                           @{job.owner}
                         </Badge>
                       )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="outline" className="font-mono tabular-nums">
+                        Req {job.total_requests}
+                      </Badge>
+                      <Badge variant="success" className="font-mono tabular-nums">
+                        200: {job.status_200}
+                      </Badge>
+                      <Badge variant="warning" className="font-mono tabular-nums">
+                        429: {job.status_429}
+                      </Badge>
                     </div>
 
                     <Separator />

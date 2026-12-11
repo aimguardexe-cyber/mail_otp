@@ -19,6 +19,9 @@ export interface Job {
   email: string
   isrunning: boolean
   uptime: number
+  total_requests: number
+  status_200: number
+  status_429: number
   owner?: string
 }
 
